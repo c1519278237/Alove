@@ -1,12 +1,15 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
+from . import portal
 from .config import get_settings
 from .database import create_schema
 from .errors import AppError
@@ -119,6 +122,8 @@ def health() -> HealthOut:
 
 
 API_PREFIX = "/api/v1"
+if settings.is_local:
+    app.include_router(portal.router)
 app.include_router(auth.router, prefix=API_PREFIX)
 app.include_router(auth.me_router, prefix=API_PREFIX)
 app.include_router(families.router, prefix=API_PREFIX)
@@ -133,3 +138,9 @@ app.include_router(reminders.router, prefix=API_PREFIX)
 app.include_router(voice.router, prefix=API_PREFIX)
 app.include_router(styles.router, prefix=API_PREFIX)
 app.include_router(admin.router, prefix=API_PREFIX)
+
+# Serve the shared desktop and browser UI after registering all API routes.
+
+portal_dir = Path(__file__).resolve().parents[3] / "apps" / "portal"
+if settings.is_local and portal_dir.is_dir():
+    app.mount("/", StaticFiles(directory=str(portal_dir), html=True), name="portal")

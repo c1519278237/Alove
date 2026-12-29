@@ -1,0 +1,9 @@
+{
+  "guiyin-companion.png": {
+    "source": "Built-in image generation tool",
+    "use": "Home page hero artwork; first review version",
+    "prompt": "Premium 3D illustration for GUIYIN family care: friendly white ceramic AI companion, orange scarf, glowing heart and translucent blue ears, warm voice waves connecting an elderly Chinese mother and adult daughter in two cozy windows; navy blue and vivid orange, cinematic light, left-side negative space, no text or watermark."
+  },
+  "logo.svg": {"source": "Original code-native vector logo", "use": "Brand identity"},
+  "scenes": {"source": "Original HTML/CSS illustrations", "use": "Three fictional demo scenarios, explicitly labeled"}
+}

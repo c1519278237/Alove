@@ -107,6 +107,25 @@ class OpenAICompatibleProvider:
 
 
 def build_llm_provider(settings: Settings) -> LLMProvider:
+    from ..database import SessionLocal
+    from ..portal import read
+
+    active = None
+    if settings.is_local:
+        with SessionLocal() as db:
+            active = next(
+                (x for x in read(db, "assistants", []) if x.get("active") and x.get("api_key")),
+                None,
+            )
+    if active:
+        settings = settings.model_copy(
+            update={
+                "ai_provider": "openai_compatible",
+                "ai_base_url": active["base_url"],
+                "ai_api_key": active["api_key"],
+                "ai_model": active["model"],
+            }
+        )
     if settings.ai_provider in {"deepseek", "openai_compatible"} and settings.ai_api_key:
         return OpenAICompatibleProvider(settings)
     return DemoLLMProvider()

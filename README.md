@@ -1,5 +1,7 @@
 # 归音（Alove）
 
+**桌面版与网页版现已共用本地服务。** Windows 安装 Python 3.12+ 后运行 `一键部署.bat`，再选择 `归音桌面版.cmd` 或 `归音网页版.cmd`。[启动与测试指南](docs/PORTAL.md) · [网页源码](apps/portal/) · [接口实现](services/api/app/portal.py)
+
 归音是一套面向老人和异地家庭成员的双向情感协同 AI App。仓库包含可运行的 Flutter App、FastAPI 后端、SQLite/PostgreSQL 数据层、DeepSeek 接入、家庭 RAG、关怀摘要、授权审计、加密语音留言和运营安全面板。
 
 当前交付目标是“比赛可演示、可继续试点”的完整 MVP。短信和云声线在代码上已有适配，但必须由项目方另行开通合规供应商账号与密钥。
