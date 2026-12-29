@@ -1,6 +1,15 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const state={token:localStorage.getItem('guiyin-token')||'',user:null,profile:null,conversation:null,busy:false,audio:null,voiceJob:0};
+document.documentElement.classList.add('text-only');
+api('/portal/capabilities').then(data=>{
+  if(data.local_text_only===false){
+    document.documentElement.classList.remove('text-only');
+  }else{
+    $('#auto-voice').checked=false;
+    $('#chat-input').placeholder='本机文字模式，输入消息…';
+  }
+}).catch(()=>{});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),4000)}
 async function api(path,body,method='GET'){const response=await fetch('/api/v1'+path,{method,headers:{...(body?{'Content-Type':'application/json'}:{}),...(state.token?{Authorization:'Bearer '+state.token}:{})},...(body?{body:JSON.stringify(body)}:{})});if(!response.ok){let e=await response.json().catch(()=>({}));if(response.status===401){state.token='';localStorage.removeItem('guiyin-token');state.user=null;updateAccount()}throw Error(e.error?.message|| (typeof e.detail==='string'?e.detail:null)||'操作失败，请稍后重试')}return response.status===204?null:response.json()}
@@ -35,6 +44,13 @@ async function showEvidence(message){
   }catch(error){list.textContent=error.message}
 }
 function bubble(text,role,message){const div=document.createElement('div');div.className='chat-bubble '+role;div.textContent=text;if(role==='assistant'){const button=document.createElement('button');button.className='bubble-play';button.textContent='▷ 自然语音朗读';button.onclick=()=>speak(text);div.appendChild(button)
+  if(message?.provider==='local_transformers' || message?.provider==='local-fallback' || message?.provider==='demo'){
+    const note=document.createElement('small');
+    note.className='provider-note';
+    note.textContent=message.provider==='local_transformers'?'本机推理 · '+message.model:
+      message.provider==='demo'?'演示回复':'服务不可用 · 本地提示';
+    div.appendChild(note);
+  }
   if(message?.evidence_count>0){
     const review=document.createElement('button');
     review.className='bubble-play';

@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     )
 
     ai_provider: str = "deepseek"
+    local_model_port: int = Field(default=18647, ge=1024, le=65535)
     ai_base_url: str = "https://api.deepseek.com/v1"
     ai_api_key: str | None = None
     ai_model: str = "deepseek-chat"

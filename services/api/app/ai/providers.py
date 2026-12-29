@@ -77,10 +77,10 @@ class OpenAICompatibleProvider:
     async def chat(self, messages: list[dict[str, Any]]) -> LLMResult:
         started = time.perf_counter()
         url = self.settings.ai_base_url.rstrip("/") + "/chat/completions"
-        headers = {
-            "Authorization": f"Bearer {self.settings.ai_api_key}",
-            "Content-Type": "application/json",
-        }
+        local = self.settings.ai_provider == "local_transformers"
+        headers = {"Content-Type": "application/json"}
+        if not local:
+            headers["Authorization"] = f"Bearer {self.settings.ai_api_key}"
         body = {
             "model": self.settings.ai_model,
             "messages": messages,
@@ -88,10 +88,14 @@ class OpenAICompatibleProvider:
             "max_tokens": self.settings.ai_max_tokens,
             "stream": False,
         }
-        async with httpx.AsyncClient(timeout=self.settings.ai_timeout_seconds) as client:
+        async with httpx.AsyncClient(
+            timeout=self.settings.ai_timeout_seconds, trust_env=not local
+        ) as client:
             response = await client.post(url, headers=headers, json=body)
             response.raise_for_status()
             payload = response.json()
+        if not isinstance(payload, dict) or not payload.get("choices"):
+            raise ValueError("AI provider returned no choices")
         content = payload["choices"][0]["message"].get("content")
         if not isinstance(content, str) or not content.strip():
             raise ValueError("AI provider returned no user-visible content")
@@ -110,6 +114,14 @@ def build_llm_provider(settings: Settings) -> LLMProvider:
     from ..database import SessionLocal
     from ..portal import read
 
+    # An explicit local deployment must never be overridden by a saved cloud provider.
+    if settings.ai_provider == "local_transformers":
+        return OpenAICompatibleProvider(settings.model_copy(update={
+            "ai_base_url": f"http://127.0.0.1:{settings.local_model_port}/v1",
+            "ai_api_key": None,
+            "ai_model": "local-writer",
+            "ai_max_tokens": min(1536, settings.ai_max_tokens),
+        }))
     active = None
     if settings.is_local:
         with SessionLocal() as db:

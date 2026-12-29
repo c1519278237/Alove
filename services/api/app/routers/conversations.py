@@ -127,7 +127,7 @@ async def execute_chat_turn(
         conversation_id=conversation.id,
         role="assistant",
         text_encrypted=encrypt_text(result.text) or "",
-        source=f"{result.provider}:{result.model}",
+        source=f"{result.provider}:{result.model}"[:40],
         safety_labels=result.labels,
         retention_until=retention,
     )

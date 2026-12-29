@@ -207,6 +207,8 @@ def remove_assistant(assistant_id: str, db: Session = Depends(get_db)):
 async def test_assistant(assistant_id: str, db: Session = Depends(get_db)):
     from .ai.providers import OpenAICompatibleProvider
 
+    if get_settings().ai_provider == "local_transformers":
+        raise HTTPException(409, "本机文字模式已停用远程助手测试")
     item = next((x for x in read(db, "assistants", []) if x["id"] == assistant_id), None)
     if not item:
         raise HTTPException(404, "助手不存在")
@@ -282,6 +284,10 @@ def chats(user: User = Depends(get_current_user), db: Session = Depends(get_db))
                     "role": m.role,
                     "text": decrypt_text(m.text_encrypted),
                     "evidence_count": len(m.evidence_refs or []),
+                    "provider": (
+                        (m.source or "").partition(":")[0] if m.role == "assistant" else None
+                    ),
+                    "model": (m.source or "").partition(":")[2] if m.role == "assistant" else None,
                 }
                 for m in db.scalars(
                     select(Message)
@@ -346,8 +352,15 @@ class SpeechIn(BaseModel):
     voice: str = "zh-CN-XiaoxiaoNeural"
 
 
+@router.get("/capabilities")
+def capabilities():
+    return {"local_text_only": get_settings().ai_provider == "local_transformers"}
+
+
 @router.post("/speech")
 async def speech(body: SpeechIn, user: User = Depends(get_current_user)):
+    if get_settings().ai_provider == "local_transformers":
+        raise HTTPException(409, "本机文字模式已停用联网朗读")
     import edge_tts
 
     if body.voice not in {"zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural", "zh-CN-XiaoyiNeural"}:

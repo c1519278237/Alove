@@ -55,7 +55,8 @@ class EmbeddingService:
 
     def embed(self, texts: list[str]) -> EmbeddingResult:
         if (
-            self.settings.embedding_provider == "openai_compatible"
+            self.settings.ai_provider != "local_transformers"
+            and self.settings.embedding_provider == "openai_compatible"
             and self.settings.embedding_api_key
         ):
             return self._remote_embed(texts)
