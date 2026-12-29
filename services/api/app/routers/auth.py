@@ -320,6 +320,7 @@ def delete_me(user: User = Depends(get_current_user), db: Session = Depends(get_
             message.text_redacted = "[deleted]"
             message.audio_object_key = None
             message.safety_labels = []
+            message.evidence_refs = None
         for conversation in conversations:
             conversation.status = "deleted"
             conversation.ended_at = utc_now()

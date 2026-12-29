@@ -177,6 +177,7 @@ class MessageOut(BaseModel):
     role: str
     text: str
     source: str
+    evidence_count: int = 0
     safety_labels: list[str]
     created_at: datetime
 

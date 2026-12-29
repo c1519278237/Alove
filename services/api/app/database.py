@@ -45,6 +45,11 @@ def _upgrade_legacy_schema() -> None:
     """
 
     inspector = inspect(engine)
+    if "messages" in inspector.get_table_names() and "evidence_refs" not in {
+        c["name"] for c in inspector.get_columns("messages")
+    }:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE messages ADD COLUMN evidence_refs JSON"))
     if "knowledge_chunks" in inspector.get_table_names():
         columns = {column["name"] for column in inspector.get_columns("knowledge_chunks")}
         with engine.begin() as connection:

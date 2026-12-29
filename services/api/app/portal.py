@@ -267,7 +267,7 @@ class ChatIn(BaseModel):
 def chats(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = db.scalars(
         select(Conversation)
-        .where(Conversation.owner_user_id == user.id, Conversation.status == "active")
+        .where(Conversation.owner_user_id == user.id, Conversation.status.in_(["active", "ended"]))
         .order_by(Conversation.started_at.desc())
         .limit(20)
     ).all()
@@ -275,8 +275,14 @@ def chats(user: User = Depends(get_current_user), db: Session = Depends(get_db))
         {
             "id": c.id,
             "date": c.started_at.isoformat(),
+            "status": c.status,
             "messages": [
-                {"role": m.role, "text": decrypt_text(m.text_encrypted)}
+                {
+                    "id": m.id,
+                    "role": m.role,
+                    "text": decrypt_text(m.text_encrypted),
+                    "evidence_count": len(m.evidence_refs or []),
+                }
                 for m in db.scalars(
                     select(Message)
                     .where(Message.conversation_id == c.id)
@@ -318,6 +324,8 @@ async def chat(body: ChatIn, user: User = Depends(get_current_user), db: Session
         db.commit()
         return {
             "conversation_id": conversation.id,
+            "id": answer.id,
+            "evidence_count": len(answer.evidence_refs or []),
             "text": decrypt_text(answer.text_encrypted),
             "provider": result.provider,
             "model": result.model,

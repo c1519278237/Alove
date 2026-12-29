@@ -1,3 +1,4 @@
+import hmac
 import json
 import re
 from dataclasses import dataclass
@@ -67,6 +68,84 @@ def _can_use_family_document(
     return False
 
 
+def _visible_memories(family_id: str, user_id: str):
+    now = utc_now()
+    return select(Memory).where(
+        Memory.family_id == family_id,
+        Memory.owner_user_id == user_id,
+        Memory.confirmation_status == "confirmed",
+        Memory.deleted_at.is_(None),
+        Memory.valid_from.is_(None) | (Memory.valid_from <= now),
+        Memory.valid_until.is_(None) | (Memory.valid_until > now),
+    )
+
+
+def _document_visible(
+    db: Session, document: KnowledgeDocument, family_id: str, user_id: str, role: str
+) -> bool:
+    if document.family_id != family_id or document.status != "active":
+        return False
+    allowed = (
+        document.visibility_scope == "family"
+        or document.owner_user_id == user_id
+        or (document.visibility_scope == "elder_only" and role == "elder")
+        or (document.visibility_scope == "child_only" and role in {"child", "admin"})
+    )
+    return allowed and _can_use_family_document(
+        db,
+        family_id=family_id,
+        user_id=user_id,
+        document_owner_id=document.owner_user_id,
+        is_elder=role == "elder",
+    )
+
+
+def evidence_ref(row: Evidence) -> dict[str, str]:
+    # Only bind the displayed fields. Never persist another copy of the excerpt.
+    payload = json.dumps([row.source_type, row.source_id, row.title, row.excerpt]).encode()
+    return {
+        "source_type": row.source_type,
+        "source_id": row.source_id,
+        "tag": hmac.digest(get_settings().app_secret_key.encode(), payload, "sha256").hex(),
+    }
+
+
+def read_evidence(
+    db: Session, family_id: str, user_id: str, refs: list[dict[str, str]]
+) -> list[Evidence]:
+    """Recheck access without rerunning retrieval or substituting newer text."""
+    member = require_membership(db, family_id, user_id)
+    visible = []
+    for ref in refs:
+        kind, key = ref["source_type"], ref["source_id"]
+        if kind == "memory":
+            memory = db.scalar(_visible_memories(family_id, user_id).where(Memory.id == key))
+            if not memory:
+                continue
+            title = "已确认记忆"
+            excerpt = (decrypt_text(memory.content_encrypted) or "")[:240]
+        elif kind in {"knowledge", "knowledge_chunk"}:
+            if kind == "knowledge_chunk":
+                chunk = db.get(KnowledgeChunk, key)
+                if not chunk or chunk.family_id != family_id or chunk.status != "active":
+                    continue
+                doc = db.get(KnowledgeDocument, chunk.document_id)
+                encrypted = chunk.content_encrypted
+            else:
+                doc = db.get(KnowledgeDocument, key)
+                encrypted = doc.content_encrypted if doc else None
+            if not doc or not _document_visible(db, doc, family_id, user_id, member.role):
+                continue
+            title = doc.title
+            excerpt = (decrypt_text(encrypted) or "")[:320]
+        else:
+            continue
+        row = Evidence(kind, key, title, excerpt, 0.0)
+        if hmac.compare_digest(evidence_ref(row)["tag"], ref["tag"]):
+            visible.append(row)
+    return visible
+
+
 def retrieve_family_context(
     db: Session,
     *,
@@ -90,25 +169,14 @@ def retrieve_family_context(
     ).all()
     visible_documents: dict[str, KnowledgeDocument] = {}
     for document in documents:
-        allowed = (
-            document.visibility_scope == "family"
-            or document.owner_user_id == user_id
-            or (document.visibility_scope == "elder_only" and member.role == "elder")
-            or (document.visibility_scope == "child_only" and member.role in {"child", "admin"})
-        )
-        if not allowed or not _can_use_family_document(
-            db,
-            family_id=family_id,
-            user_id=user_id,
-            document_owner_id=document.owner_user_id,
-            is_elder=member.role == "elder",
-        ):
+        if not _document_visible(db, document, family_id, user_id, member.role):
             continue
         visible_documents[document.id] = document
 
     if visible_documents:
         chunks = db.scalars(
             select(KnowledgeChunk).where(
+                KnowledgeChunk.family_id == family_id,
                 KnowledgeChunk.document_id.in_(visible_documents),
                 KnowledgeChunk.status == "active",
             )
@@ -152,14 +220,7 @@ def retrieve_family_context(
                     Evidence("knowledge", document.id, document.title, content[:320], score)
                 )
 
-    memories = db.scalars(
-        select(Memory).where(
-            Memory.family_id == family_id,
-            Memory.owner_user_id == user_id,
-            Memory.confirmation_status == "confirmed",
-            Memory.deleted_at.is_(None),
-        )
-    ).all()
+    memories = db.scalars(_visible_memories(family_id, user_id)).all()
     for memory in memories:
         content = decrypt_text(memory.content_encrypted) or ""
         lexical_score = _score(query, content)

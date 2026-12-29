@@ -1,11 +1,12 @@
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..ai.memory import create_memory_candidates
 from ..ai.orchestrator import evidence_as_dicts, run_turn
+from ..ai.retrieval import evidence_ref, read_evidence
 from ..config import get_settings
 from ..database import get_db
 from ..deps import get_current_user, require_membership
@@ -55,8 +56,12 @@ def message_out(message: Message) -> MessageOut:
         role=message.role,
         text=decrypt_text(message.text_encrypted) or "",
         source=message.source,
+        evidence_count=len(message.evidence_refs or []),
         safety_labels=message.safety_labels,
-        created_at=message.created_at,
+        created_at=(
+            message.created_at if message.created_at.tzinfo
+            else message.created_at.replace(tzinfo=utc_now().tzinfo)
+        ),
     )
 
 
@@ -118,6 +123,7 @@ async def execute_chat_turn(
         retention_until=retention,
     )
     assistant_message = Message(
+        evidence_refs=[evidence_ref(item) for item in result.evidence],
         conversation_id=conversation.id,
         role="assistant",
         text_encrypted=encrypt_text(result.text) or "",
@@ -231,6 +237,23 @@ def list_messages(
     return [message_out(row) for row in rows]
 
 
+@router.get("/conversations/{conversation_id}/messages/{message_id}/evidence")
+def message_evidence(
+    conversation_id: str,
+    message_id: str,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, str]]:
+    conversation = require_owned_conversation(db, conversation_id, user.id)
+    message = db.get(Message, message_id)
+    if not message or message.conversation_id != conversation_id or message.role != "assistant":
+        raise not_found("消息")
+    response.headers["Cache-Control"] = "private, no-store"
+    rows = read_evidence(db, conversation.family_id, user.id, message.evidence_refs or [])
+    return evidence_as_dicts(rows)
+
+
 @router.post("/conversations/{conversation_id}/messages", response_model=ChatTurnOut)
 async def create_message(
     conversation_id: str,
@@ -293,6 +316,7 @@ def delete_conversation(
         message.text_redacted = "[deleted]"
         message.audio_object_key = None
         message.safety_labels = []
+        message.evidence_refs = None
     conversation.status = "deleted"
     conversation.ended_at = utc_now()
     db.commit()

@@ -9,6 +9,7 @@ import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../core/session.dart';
+import 'evidence_sheet.dart';
 
 class ConversationScreen extends ConsumerStatefulWidget {
   const ConversationScreen({super.key});
@@ -22,14 +23,16 @@ class _ChatBubble {
     this.text, {
     required this.fromUser,
     this.safetyNotice,
-    this.sources = const [],
+    this.messageId,
+    this.sourceCount = 0,
     this.imageBytes,
   });
 
   final String text;
   final bool fromUser;
   final String? safetyNotice;
-  final List<Map<String, dynamic>> sources;
+  final String? messageId;
+  final int sourceCount;
   final Uint8List? imageBytes;
 }
 
@@ -81,9 +84,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       );
       setState(() {
         _conversationId = result['id'] as String;
-        _voiceProfileId = readyProfiles.isEmpty
-            ? null
-            : readyProfiles.first['id'] as String?;
+        _voiceProfileId =
+            readyProfiles.isEmpty ? null : readyProfiles.first['id'] as String?;
         _busy = false;
         _messages.add(
           const _ChatBubble(
@@ -168,17 +170,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       );
       final assistant = result['assistant_message'] as Map<String, dynamic>;
       final responseText = assistant['text'] as String;
-      final sources = (result['evidence'] as List<dynamic>? ?? const [])
-          .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
-          .toList();
       setState(
         () => _messages.add(
           _ChatBubble(
             responseText,
             fromUser: false,
             safetyNotice: result['safety_notice'] as String?,
-            sources: sources,
+            messageId: assistant['id'] as String?,
+            sourceCount: assistant['evidence_count'] as int? ?? 0,
           ),
         ),
       );
@@ -367,17 +366,26 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                               ),
                             ),
                           ],
-                          if (message.sources.isNotEmpty) ...[
+                          if (message.messageId != null &&
+                              message.sourceCount > 0) ...[
                             const Divider(height: 24),
-                            Text(
-                              '参考了 ${message.sources.length} 条已授权家庭资料',
-                              style: Theme.of(context).textTheme.bodySmall,
+                            TextButton(
+                              onPressed: () {
+                                final rows =
+                                    ref.read(apiClientProvider).messageEvidence(
+                                          _conversationId!,
+                                          message.messageId!,
+                                        );
+                                showModalBottomSheet<void>(
+                                  context: context,
+                                  builder: (_) => EvidenceSheet(
+                                    count: message.sourceCount,
+                                    rows: rows,
+                                  ),
+                                );
+                              },
+                              child: Text('查看检索资料（${message.sourceCount}）'),
                             ),
-                            for (final source in message.sources.take(3))
-                              Text(
-                                '• ${source['title'] ?? source['source_type'] ?? '家庭资料'}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
                           ],
                         ],
                       ),

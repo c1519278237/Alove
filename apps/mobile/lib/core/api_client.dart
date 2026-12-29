@@ -134,6 +134,12 @@ class ApiClient {
     });
   }
 
+  Future<List<Map<String, dynamic>>> messageEvidence(
+    String conversationId,
+    String messageId,
+  ) =>
+      _getList('/conversations/$conversationId/messages/$messageId/evidence');
+
   Future<Map<String, dynamic>> sendMessage(
     String conversationId,
     String text, {

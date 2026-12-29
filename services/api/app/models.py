@@ -135,6 +135,7 @@ class Message(Base):
     text_redacted: Mapped[str | None] = mapped_column(Text, nullable=True)
     audio_object_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
     source: Mapped[str] = mapped_column(String(40), default="app")
+    evidence_refs: Mapped[list[dict[str, str]] | None] = mapped_column(JSON, nullable=True)
     safety_labels: Mapped[list[str]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, index=True
